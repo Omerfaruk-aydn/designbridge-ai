@@ -1,0 +1,38 @@
+{
+  "name": "@designbridge/shared-types",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./design-schema": {
+      "types": "./dist/design-schema.d.ts",
+      "import": "./dist/design-schema.js"
+    },
+    "./api-contracts": {
+      "types": "./dist/api-contracts.d.ts",
+      "import": "./dist/api-contracts.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "type-check": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "clean": "rimraf dist .turbo"
+  },
+  "devDependencies": {
+    "@designbridge/eslint-config": "workspace:*",
+    "@types/node": "^22.10.2",
+    "eslint": "^9.17.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  }
+}

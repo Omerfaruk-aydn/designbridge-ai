@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "designbridge": {
+      "command": "npx",
+      "args": [
+        "tsx",
+        "apps/mcp/src/index.ts"
+      ],
+      "env": {
+        "DESIGNBRIDGE_API_URL": "http://localhost:3001/v1",
+        "DESIGNBRIDGE_TOKEN": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1c2VySWQiOiJjbXJkbm85a20wMDAwZ3pnOHVpZWN1ajlxIiwiZW1haWwiOiJkZW1vKzY5MDgxQGRlc2lnbmJyaWRnZS5haSIsInR5cGUiOiJhY2Nlc3MiLCJpYXQiOjE3ODM2MTYxMjYsImV4cCI6MTc4MzYxNzAyNn0.uaAqq93uto0WcvCFCcNqakwEwwGWKFPPW8s2tJjEU44"
+      }
+    }
+  }
+}

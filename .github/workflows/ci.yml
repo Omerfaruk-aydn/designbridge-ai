@@ -1,0 +1,121 @@
+# =============================================================================
+# DesignBridge AI — CI pipeline (§11).
+#
+# Runs on every push to main and on every PR. Validates:
+#   1. Prettier formatting check
+#   2. ESLint across all workspaces
+#   3. TypeScript type-check (tsc --noEmit)
+#   4. Unit tests (Vitest)
+#   5. Production build (Turborepo)
+#
+# Docker and PostgreSQL are provisioned as a CI service for integration
+# tests (Sprint 1+). Unit tests run regardless of DB availability.
+# =============================================================================
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22'
+  PNPM_VERSION: '11.8.0'
+
+jobs:
+  quality:
+    name: Lint · Type-check · Test · Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: designbridge
+          POSTGRES_PASSWORD: designbridge
+          POSTGRES_DB: designbridge
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql://designbridge:designbridge@localhost:5432/designbridge?schema=public
+      JWT_ACCESS_SECRET: ci-access-secret-at-least-32-characters!!
+      JWT_REFRESH_SECRET: ci-refresh-secret-at-least-32-characters!!
+      TOKEN_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      # Figma OAuth (needed by figma.service.ts — Sprint 2+)
+      FIGMA_OAUTH_CLIENT_ID: ci-figma-client-id
+      FIGMA_OAUTH_CLIENT_SECRET: ci-figma-client-secret
+      # Redis (BullMQ queue — Sprint 3)
+      REDIS_URL: redis://localhost:6379
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @designbridge/api exec prisma generate
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type-check
+        run: pnpm type-check
+
+      - name: Run database migrations
+        run: pnpm --filter @designbridge/api exec prisma migrate deploy
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build

@@ -1,0 +1,24 @@
+# Docker build context ignore — keeps images small and builds fast.
+node_modules
+**/node_modules
+dist
+**/dist
+build
+**/build
+.turbo
+**/.turbo
+.git
+.gitignore
+coverage
+**/coverage
+.env
+.env.*
+!.env.example
+*.log
+.vscode
+.idea
+.DS_Store
+test
+**/test
+README.md
+designbridge-ai-proje-spesifikasyonu.md

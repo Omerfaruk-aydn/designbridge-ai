@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// DesignBridge CLI entry point.
+// In development, use `tsx src/index.ts` directly.
+// In production (npm install -g), this runner loads the compiled JS.
+const entry = '../dist/index.js';
+import(entry)
+  .then((m) => m.run())
+  .catch((err: unknown) => {
+    // If run() already set a typed exit code, honour it; otherwise default to 1.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(message);
+    process.exit(process.exitCode ?? 1);
+  })
+  .finally(() => {
+    // Ensure the exit code is honoured even when run() resolves
+    // (it may have set process.exitCode without throwing).
+    process.exitCode ??= 0;
+  });

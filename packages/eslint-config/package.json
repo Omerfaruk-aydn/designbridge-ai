@@ -1,0 +1,25 @@
+{
+  "name": "@designbridge/eslint-config",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js"
+  },
+  "files": [
+    "index.js"
+  ],
+  "scripts": {
+    "clean": "rimraf node_modules .turbo"
+  },
+  "dependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "typescript-eslint": "^8.18.1"
+  },
+  "devDependencies": {
+    "rimraf": "^6.0.1"
+  }
+}

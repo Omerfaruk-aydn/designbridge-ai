@@ -1,0 +1,263 @@
+// DesignBridge AI — Prisma schema
+// Mirrors designbridge-ai-proje-spesifikasyonu.md §8.
+// Target: PostgreSQL 16+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==================== KULLANICI VE KİMLİK ====================
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String? // OAuth ile giriş yapanlarda null olabilir
+  fullName      String?
+  avatarUrl     String?
+  emailVerified Boolean  @default(false)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  githubId          String?  @unique
+  githubAccessToken String? // şifrelenmiş saklanmalı
+
+  workspaces        WorkspaceMember[]
+  apiKeys           ApiKey[]
+  figmaConnections  FigmaConnection[]
+  refreshTokens     RefreshToken[]
+
+  @@index([email])
+}
+
+// ==================== WORKSPACE / TAKIM ====================
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  plan      Plan     @default(FREE)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  members         WorkspaceMember[]
+  projects        Project[]
+  subscription    Subscription?
+  usageCounters   UsageCounter[]
+
+  @@index([slug])
+}
+
+enum Plan {
+  FREE
+  PRO
+  TEAM
+  ENTERPRISE
+}
+
+model WorkspaceMember {
+  id          String      @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        MemberRole  @default(DEVELOPER)
+  invitedAt   DateTime    @default(now())
+  joinedAt    DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  DEVELOPER
+  VIEWER
+}
+
+// ==================== FIGMA BAĞLANTISI ====================
+
+model FigmaConnection {
+  id             String   @id @default(cuid())
+  userId         String
+  figmaUserId    String
+  accessToken    String // şifrelenmiş saklanmalı (AES-256-GCM)
+  refreshToken   String // şifrelenmiş saklanmalı
+  tokenExpiresAt DateTime
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId])
+  @@index([userId])
+}
+
+// ==================== REFRESH TOKEN (§13.1 — rotation + reuse detection) ====================
+
+model RefreshToken {
+  id                 String    @id @default(cuid())
+  userId             String
+  tokenHash          String    @unique // SHA-256 hash of the raw refresh token
+  userAgent          String?   // browser/client identification for audit
+  ipAddress          String?   // source IP for audit
+  expiresAt          DateTime
+  revokedAt          DateTime? // null = active; set when rotated or explicitly revoked
+  replacedByTokenId  String?   // ID of the token that replaced this one (rotation chain)
+  createdAt          DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+// ==================== PROJE ====================
+
+model Project {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  name          String
+  figmaFileKey  String
+  figmaFileName String?
+  webhookId       String? // Figma webhook ID, otomatik senkron için
+  webhookPasscode String? // Figma webhook HMAC-SHA256 passcode (encrypted)
+  lastSyncedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  syncJobs         SyncJob[]
+  designSnapshots  DesignSnapshot[]
+
+  @@unique([workspaceId, figmaFileKey])
+  @@index([workspaceId])
+}
+
+// ==================== SENKRON İŞLERİ ====================
+
+model SyncJob {
+  id           String        @id @default(cuid())
+  projectId    String
+  status       JobStatus     @default(PENDING)
+  triggeredBy  TriggerSource @default(MANUAL)
+  startedAt    DateTime?
+  completedAt  DateTime?
+  errorMessage String?
+  createdAt    DateTime      @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([status])
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum TriggerSource {
+  MANUAL
+  WEBHOOK
+  SCHEDULED
+  API
+}
+
+// ==================== TASARIM SNAPSHOT'LARI ====================
+
+model DesignSnapshot {
+  id            String   @id @default(cuid())
+  projectId     String
+  version       Int
+  designJsonUrl String   // S3/R2 path
+  designMdUrl   String   // S3/R2 path
+  tokenCount    Int      // üretilen çıktının yaklaşık token sayısı (izleme için)
+  checksum      String
+  createdAt     DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+  @@index([projectId])
+}
+
+// ==================== API KEY ====================
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  userId      String
+  name        String
+  keyHash     String    @unique // hash'lenmiş saklanır, ham key sadece oluşturulduğunda gösterilir
+  keyPrefix   String    // örn. "db_live_abcd" — kullanıcının hangi key olduğunu tanıması için
+  scopes      String[]  // örn. ["read:designs", "write:sync"]
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([keyHash])
+  @@index([userId])
+}
+
+// ==================== KULLANIM SAYAÇLARI ====================
+
+model UsageCounter {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  periodStart  DateTime
+  periodEnd    DateTime
+  syncCount    Int      @default(0)
+  apiCallCount Int      @default(0)
+  mcpCallCount Int      @default(0)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, periodStart])
+  @@index([workspaceId])
+}
+
+// ==================== FATURALANDIRMA ====================
+
+model Subscription {
+  id                   String              @id @default(cuid())
+  workspaceId          String              @unique
+  stripeCustomerId     String              @unique
+  stripeSubscriptionId String?             @unique
+  status               SubscriptionStatus  @default(ACTIVE)
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  TRIALING
+}
+
+// ==================== DENETİM (AUDIT) LOGU — Faz 3 için hazır ====================
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  action      String   // örn. "project.sync", "member.invite"
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([createdAt])
+}
+
